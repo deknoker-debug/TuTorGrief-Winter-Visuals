@@ -1,24 +1,61 @@
-name: build
+
+name: Build TuTorGrief Winter Visuals 1.2.0
+
 on:
   workflow_dispatch:
   push:
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
+          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.12
-      - name: Write project files
+
+      - name: Create project
+        shell: bash
         run: |
-          mkdir -p src/main/java/com/tutorgrief/winter src/main/resources
-          cat > build.gradle <<'EOF_FILE'
+          mkdir -p src/main/java/ru/tutorgrief/winter
+          mkdir -p src/main/resources
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'TuTorGrief-Winter-Visuals'
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2G
+          org.gradle.parallel=true
+          minecraft_version=1.21.4
+          yarn_mappings=1.21.4+build.8
+          loader_version=0.16.10
+          fabric_version=0.119.2+1.21.4
+          mod_version=1.2.0
+          maven_group=ru.tutorgrief
+          archives_base_name=tutorgrief-winter-visuals
+          EOF
+
+          cat > build.gradle <<'EOF'
           plugins {
               id 'fabric-loom' version '1.9-SNAPSHOT'
               id 'maven-publish'
@@ -32,6 +69,8 @@ jobs:
           }
 
           repositories {
+              mavenCentral()
+              maven { url = 'https://maven.fabricmc.net/' }
           }
 
           dependencies {
@@ -43,409 +82,280 @@ jobs:
 
           processResources {
               inputs.property "version", project.version
-
               filesMatching("fabric.mod.json") {
-                  expand "version": inputs.properties.version
+                  expand "version": project.version
               }
           }
 
           tasks.withType(JavaCompile).configureEach {
-              it.options.release = 21
+              options.release = 21
+              options.encoding = 'UTF-8'
           }
+          EOF
 
-          java {
-              withSourcesJar()
-              sourceCompatibility = JavaVersion.VERSION_21
-              targetCompatibility = JavaVersion.VERSION_21
-          }
-          EOF_FILE
-          cat > gradle.properties <<'EOF_FILE'
-          org.gradle.jvmargs=-Xmx2G
-          org.gradle.parallel=true
-
-          minecraft_version=1.21.4
-          yarn_mappings=1.21.4+build.8
-          loader_version=0.16.10
-
-          mod_version=1.1.0
-          maven_group=com.tutorgrief
-          archives_base_name=tutorgrief-winter-visuals
-
-          fabric_version=0.119.2+1.21.4
-          EOF_FILE
-          cat > settings.gradle <<'EOF_FILE'
-          pluginManagement {
-              repositories {
-                  maven {
-                      name = 'Fabric'
-                      url = 'https://maven.fabricmc.net/'
-                  }
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-
-          rootProject.name = 'tutorgrief-winter-visuals'
-          EOF_FILE
-          cat > src/main/resources/fabric.mod.json <<'EOF_FILE'
+          cat > src/main/resources/fabric.mod.json <<'EOF'
           {
-              "schemaVersion": 1,
-              "id": "tutorgrief_winter_visuals",
-              "version": "${version}",
-              "name": "TuTorGrief Winter Visuals",
-              "description": "Client-side winter ambience: falling snow in every Overworld biome, plus a small HUD.",
-              "authors": ["TuTorGrief"],
-              "environment": "client",
-              "entrypoints": {
-                  "client": ["com.tutorgrief.winter.TuTorGriefWinterVisuals"]
-              },
-              "depends": {
-                  "fabricloader": ">=0.16.0",
-                  "minecraft": "1.21.4",
-                  "java": ">=21",
-                  "fabric-api": "*"
-              }
+            "schemaVersion": 1,
+            "id": "tutorgrief_winter_visuals",
+            "version": "${version}",
+            "name": "TuTorGrief Winter Visuals",
+            "description": "Winter visuals and custom HUD for TuTorGrief",
+            "authors": ["TuTorGrief"],
+            "environment": "client",
+            "entrypoints": {
+              "client": [
+                "ru.tutorgrief.winter.TuTorGriefClient"
+              ]
+            },
+            "depends": {
+              "fabricloader": ">=0.16.0",
+              "minecraft": "1.21.4",
+              "java": ">=21",
+              "fabric-api": "*"
+            }
           }
-          EOF_FILE
-          cat > src/main/java/com/tutorgrief/winter/TuTorGriefWinterVisuals.java <<'EOF_FILE'
-          package com.tutorgrief.winter;
+          EOF
+
+          cat > src/main/java/ru/tutorgrief/winter/TuTorGriefClient.java <<'EOF'
+          package ru.tutorgrief.winter;
 
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
           import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
           import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-
-          public final class TuTorGriefWinterVisuals implements ClientModInitializer {
-              @Override
-              public void onInitializeClient() {
-                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      Snow.tick(client);
-                      Hud.tick(client);
-                  });
-
-                  // messages starting with "." are mod commands and are not sent to the server
-                  ClientSendMessageEvents.ALLOW_CHAT.register(message -> !Commands.handle(message));
-
-                  HudRenderCallback.EVENT.register(Hud::render);
-              }
-          }
-          EOF_FILE
-          cat > src/main/java/com/tutorgrief/winter/Snow.java <<'EOF_FILE'
-          package com.tutorgrief.winter;
-
           import net.minecraft.client.MinecraftClient;
-          import net.minecraft.particle.ParticleTypes;
-          import net.minecraft.world.World;
-
-          import java.util.concurrent.ThreadLocalRandom;
-
-          /** Client-only ambient snowfall. It does not change server weather or gameplay. */
-          public final class Snow {
-              private static final int PARTICLES_PER_TICK = 3;
-              private static final double SPAWN_RADIUS = 12.0;
-              private static final double HEIGHT_ABOVE_PLAYER = 10.0;
-
-              private static boolean enabled = true;
-
-              private Snow() {
-              }
-
-              public static boolean isEnabled() {
-                  return enabled;
-              }
-
-              public static boolean toggle() {
-                  enabled = !enabled;
-                  return enabled;
-              }
-
-              public static void tick(MinecraftClient client) {
-                  if (!enabled || client.player == null || client.world == null || client.isPaused()) {
-                      return;
-                  }
-
-                  // Snow is limited to the Overworld; it appears in every biome
-                  // and does not depend on the server's weather.
-                  if (!client.world.getRegistryKey().equals(World.OVERWORLD)) {
-                      return;
-                  }
-
-                  ThreadLocalRandom random = ThreadLocalRandom.current();
-                  double px = client.player.getX();
-                  double py = client.player.getY();
-                  double pz = client.player.getZ();
-
-                  for (int i = 0; i < PARTICLES_PER_TICK; i++) {
-                      double x = px + (random.nextDouble() * 2.0 - 1.0) * SPAWN_RADIUS;
-                      double z = pz + (random.nextDouble() * 2.0 - 1.0) * SPAWN_RADIUS;
-                      double y = py + random.nextDouble() * HEIGHT_ABOVE_PLAYER;
-                      double vx = (random.nextDouble() - 0.5) * 0.015;
-                      double vz = (random.nextDouble() - 0.5) * 0.015;
-
-                      client.world.addParticle(ParticleTypes.SNOWFLAKE, x, y, z, vx, -0.035, vz);
-                  }
-              }
-          }
-          EOF_FILE
-          cat > src/main/java/com/tutorgrief/winter/Hud.java <<'EOF_FILE'
-          package com.tutorgrief.winter;
-
-          import net.minecraft.client.MinecraftClient;
-          import net.minecraft.client.font.TextRenderer;
           import net.minecraft.client.gui.DrawContext;
-          import net.minecraft.client.network.ClientPlayerEntity;
-          import net.minecraft.client.network.PlayerListEntry;
-          import net.minecraft.client.render.RenderTickCounter;
-          import net.minecraft.entity.EquipmentSlot;
-          import net.minecraft.entity.effect.StatusEffectInstance;
-          import net.minecraft.entity.player.PlayerEntity;
-          import net.minecraft.item.ItemStack;
-          import net.minecraft.item.Items;
-          import net.minecraft.util.math.Vec3d;
+          import net.minecraft.particle.ParticleTypes;
+          import net.minecraft.text.Text;
+          import net.minecraft.util.math.MathHelper;
 
           import java.time.LocalTime;
           import java.time.format.DateTimeFormatter;
-          import java.util.ArrayList;
-          import java.util.LinkedHashMap;
-          import java.util.List;
-          import java.util.Map;
+          import java.util.Random;
 
-          /** Small HUD: widgets are switched with ".hud <widget>". */
-          public final class Hud {
-              public static final String NAME = "TuTorGrief";
-              private static final int ACCENT = 0xFF7FD7FF;
-              private static final int BACKGROUND = 0x90101018;
-              private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+          public class TuTorGriefClient implements ClientModInitializer {
+              private static boolean snow = true;
+              private static boolean hud = true;
+              private static boolean watermark = true;
+              private static boolean coords = true;
+              private static boolean bps = true;
+              private static boolean clock = true;
+              private static boolean serverInfo = true;
+              private static int density = 5;
 
-              private static final Map<String, Boolean> WIDGETS = new LinkedHashMap<>();
+              private static final Random RANDOM = new Random();
+              private static double lastX, lastZ;
+              private static double speed;
+              private static boolean firstTick = true;
 
-              static {
-                  for (String name : new String[] {"watermark", "coords", "bps", "potions", "armor", "totems", "target"}) {
-                      WIDGETS.put(name, true);
-                  }
-              }
+              private static final int ICE = 0xFFBDEEFF;
+              private static final int WHITE = 0xFFFFFFFF;
+              private static final int PANEL = 0xB0101C2A;
+              private static final DateTimeFormatter TIME =
+                  DateTimeFormatter.ofPattern("HH:mm:ss");
 
-              private static Vec3d lastPos;
-              private static double bps;
+              @Override
+              public void onInitializeClient() {
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      if (client.player == null || client.world == null) return;
 
-              private Hud() {
-              }
+                      double x = client.player.getX();
+                      double z = client.player.getZ();
 
-              public static boolean isOn(String name) {
-                  return WIDGETS.getOrDefault(name, false);
-              }
-
-              /** @return the new state, or null if there is no such widget */
-              public static Boolean toggle(String name) {
-                  String key = name.toLowerCase();
-                  if (!WIDGETS.containsKey(key)) return null;
-                  boolean now = !WIDGETS.get(key);
-                  WIDGETS.put(key, now);
-                  return now;
-              }
-
-              public static String status() {
-                  StringBuilder sb = new StringBuilder();
-                  for (Map.Entry<String, Boolean> e : WIDGETS.entrySet()) {
-                      if (sb.length() > 0) sb.append(' ');
-                      sb.append(e.getValue() ? "§a" : "§7").append(e.getKey()).append("§r");
-                  }
-                  return sb.toString();
-              }
-
-              public static void tick(MinecraftClient mc) {
-                  ClientPlayerEntity p = mc.player;
-                  if (p == null) {
-                      lastPos = null;
-                      bps = 0;
-                      return;
-                  }
-                  Vec3d now = p.getPos();
-                  if (lastPos != null) {
-                      double dx = now.x - lastPos.x;
-                      double dz = now.z - lastPos.z;
-                      bps = bps * 0.8 + Math.sqrt(dx * dx + dz * dz) * 20.0 * 0.2;
-                  }
-                  lastPos = now;
-              }
-
-              public static void render(DrawContext c, RenderTickCounter tickCounter) {
-                  MinecraftClient mc = MinecraftClient.getInstance();
-                  ClientPlayerEntity p = mc.player;
-                  if (p == null || mc.world == null || mc.options.hudHidden || mc.getDebugHud().shouldShowDebugHud()) return;
-
-                  TextRenderer f = mc.textRenderer;
-                  int ly = 4;
-
-                  if (isOn("watermark")) {
-                      PlayerListEntry entry = mc.getNetworkHandler() == null ? null : mc.getNetworkHandler().getPlayerListEntry(p.getUuid());
-                      int ping = entry == null ? 0 : entry.getLatency();
-                      List<String> lines = new ArrayList<>();
-                      lines.add(p.getName().getString() + " | " + mc.getCurrentFps() + " fps | " + ping + " ms | " + LocalTime.now().format(TIME));
-                      ly += panel(c, f, 4, ly, false, NAME, lines);
-                  }
-
-                  if (isOn("coords")) {
-                      List<String> lines = new ArrayList<>();
-                      lines.add("X: " + (int) Math.floor(p.getX()) + "  Y: " + (int) Math.floor(p.getY()) + "  Z: " + (int) Math.floor(p.getZ()));
-                      ly += panel(c, f, 4, ly, false, "Coords", lines);
-                  }
-
-                  if (isOn("bps")) {
-                      List<String> lines = new ArrayList<>();
-                      lines.add(String.format("%.2f blocks/s", bps));
-                      ly += panel(c, f, 4, ly, false, "Speed", lines);
-                  }
-
-                  int ry = 4;
-
-                  if (isOn("potions")) {
-                      List<String> lines = new ArrayList<>();
-                      for (StatusEffectInstance e : p.getStatusEffects()) {
-                          String name = e.getEffectType().value().getName().getString();
-                          String time = e.isInfinite() ? "**" : formatTime(e.getDuration() / 20);
-                          lines.add(name + " " + (e.getAmplifier() + 1) + "  " + time);
+                      if (firstTick) {
+                          lastX = x;
+                          lastZ = z;
+                          firstTick = false;
                       }
-                      if (!lines.isEmpty()) ry += panel(c, f, 4, ry, true, "Potions", lines);
-                  }
 
-                  if (isOn("armor")) {
-                      EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-                      int w = slots.length * 18 + 8;
-                      int left = c.getScaledWindowWidth() - w - 4;
-                      c.fill(left, ry, left + w, ry + 32, BACKGROUND);
-                      c.fill(left, ry, left + w, ry + 1, ACCENT);
-                      c.drawTextWithShadow(f, "Armor", left + 5, ry + 3, ACCENT);
-                      for (int i = 0; i < slots.length; i++) {
-                          ItemStack stack = p.getEquippedStack(slots[i]);
-                          if (stack.isEmpty()) continue;
-                          c.drawItem(stack, left + 4 + i * 18, ry + 13);
-                          c.drawStackOverlay(f, stack, left + 4 + i * 18, ry + 13);
-                      }
-                      ry += 35;
-                  }
+                      speed = Math.sqrt(
+                          (x - lastX) * (x - lastX) +
+                          (z - lastZ) * (z - lastZ)
+                      ) * 20.0;
 
-                  if (isOn("totems")) {
-                      int count = 0;
-                      for (int i = 0; i < p.getInventory().size(); i++) {
-                          ItemStack s = p.getInventory().getStack(i);
-                          if (s.isOf(Items.TOTEM_OF_UNDYING)) count += s.getCount();
-                      }
-                      List<String> lines = new ArrayList<>();
-                      lines.add((count > 0 ? "§a" : "§c") + count + "§r totems");
-                      ry += panel(c, f, 4, ry, true, "Totems", lines);
-                  }
+                      lastX = x;
+                      lastZ = z;
 
-                  if (isOn("target")) {
-                      PlayerEntity target = nearestPlayer(mc, p, 6.0);
-                      if (target != null) {
-                          float hp = target.getHealth() + target.getAbsorptionAmount();
-                          float max = Math.max(1f, target.getMaxHealth());
-                          List<String> lines = new ArrayList<>();
-                          lines.add(String.format("HP: %.1f / %.0f", hp, max));
-                          lines.add(String.format("Dist: %.1f", p.distanceTo(target)));
-                          int x = c.getScaledWindowWidth() / 2 + 14;
-                          int y = c.getScaledWindowHeight() / 2 + 14;
-                          int h = panel(c, f, x, y, false, target.getName().getString(), lines);
-                          float ratio = Math.min(1f, hp / max);
-                          int color = ratio > 0.6f ? 0xFF55FF55 : ratio > 0.3f ? 0xFFFFD34D : 0xFFFF5555;
-                          c.fill(x, y + h, x + 70, y + h + 3, 0x90000000);
-                          c.fill(x, y + h, x + (int) (70 * ratio), y + h + 3, color);
-                      }
-                  }
-              }
+                      if (snow && client.world.getRegistryKey()
+                          == net.minecraft.world.World.OVERWORLD) {
+                          for (int i = 0; i < density; i++) {
+                              double sx = x + RANDOM.nextDouble() * 24 - 12;
+                              double sy = client.player.getY()
+                                  + 3 + RANDOM.nextDouble() * 10;
+                              double sz = z + RANDOM.nextDouble() * 24 - 12;
 
-              private static PlayerEntity nearestPlayer(MinecraftClient mc, ClientPlayerEntity self, double range) {
-                  PlayerEntity best = null;
-                  double bestDist = range;
-                  for (PlayerEntity other : mc.world.getPlayers()) {
-                      if (other == self || !other.isAlive()) continue;
-                      double d = self.distanceTo(other);
-                      if (d <= bestDist) {
-                          bestDist = d;
-                          best = other;
-                      }
-                  }
-                  return best;
-              }
+                              double windX = (RANDOM.nextDouble() - 0.5) * 0.025;
+                              double windZ = (RANDOM.nextDouble() - 0.5) * 0.025;
+                              double fall = -0.035 - RANDOM.nextDouble() * 0.045;
 
-              private static String formatTime(int seconds) {
-                  return (seconds / 60) + ":" + String.format("%02d", seconds % 60);
-              }
-
-              private static int panel(DrawContext c, TextRenderer f, int x, int y, boolean alignRight, String title, List<String> lines) {
-                  int w = f.getWidth(title);
-                  for (String line : lines) {
-                      w = Math.max(w, f.getWidth(line));
-                  }
-                  w += 10;
-                  int h = 14 + lines.size() * 10;
-                  int left = alignRight ? c.getScaledWindowWidth() - w - x : x;
-
-                  c.fill(left, y, left + w, y + h, BACKGROUND);
-                  c.fill(left, y, left + w, y + 1, ACCENT);
-                  c.drawTextWithShadow(f, title, left + 5, y + 3, ACCENT);
-                  int ty = y + 14;
-                  for (String line : lines) {
-                      c.drawTextWithShadow(f, line, left + 5, ty, 0xFFFFFFFF);
-                      ty += 10;
-                  }
-                  return h + 3;
-              }
-          }
-          EOF_FILE
-          cat > src/main/java/com/tutorgrief/winter/Commands.java <<'EOF_FILE'
-          package com.tutorgrief.winter;
-
-          import net.minecraft.client.MinecraftClient;
-          import net.minecraft.text.Text;
-
-          /** Chat commands that start with a dot: .snow, .hud, .help */
-          public final class Commands {
-              private Commands() {
-              }
-
-              /** @return true if the message was a command and must not be sent to the server */
-              public static boolean handle(String message) {
-                  if (!message.startsWith(".") || message.startsWith("..")) return false;
-                  String body = message.substring(1).trim();
-                  if (body.isEmpty()) return false;
-
-                  String[] args = body.split("\\s+");
-                  switch (args[0].toLowerCase()) {
-                      case "help" -> {
-                          info(".snow - snowfall on/off");
-                          info(".hud - show widgets, .hud <widget> - toggle one (e.g. .hud armor)");
-                      }
-                      case "snow" -> info("snow " + (Snow.toggle() ? "§aon" : "§coff"));
-                      case "hud" -> {
-                          if (args.length < 2) {
-                              info("HUD widgets: " + Hud.status());
-                              info("Usage: .hud <widget>");
-                          } else {
-                              Boolean now = Hud.toggle(args[1]);
-                              if (now == null) {
-                                  info("No such widget: " + args[1] + " (try .hud)");
-                              } else {
-                                  info(args[1].toLowerCase() + (now ? " §aon" : " §coff"));
-                              }
+                              client.world.addParticle(
+                                  ParticleTypes.SNOWFLAKE,
+                                  sx, sy, sz,
+                                  windX, fall, windZ
+                              );
                           }
                       }
-                      default -> info("Unknown command: ." + args[0] + " (try .help)");
-                  }
-                  return true;
+                  });
+
+                  HudRenderCallback.EVENT.register((draw, tickCounter) -> {
+                      renderHud(MinecraftClient.getInstance(), draw);
+                  });
+
+                  ClientSendMessageEvents.ALLOW_CHAT.register(message -> {
+                      if (!message.startsWith(".")) return true;
+
+                      MinecraftClient client = MinecraftClient.getInstance();
+                      String[] args = message.toLowerCase().trim().split("\\s+");
+
+                      if (args[0].equals(".snow")) {
+                          if (args.length >= 3 && args[1].equals("density")) {
+                              try {
+                                  density = MathHelper.clamp(
+                                      Integer.parseInt(args[2]), 1, 20
+                                  );
+                                  notify(client, "Snow density: " + density);
+                              } catch (NumberFormatException e) {
+                                  notify(client, "Use .snow density 1-20");
+                              }
+                          } else {
+                              snow = !snow;
+                              notify(client, "Snow " + (snow ? "enabled" : "disabled"));
+                          }
+                          return false;
+                      }
+
+                      if (args[0].equals(".hud")) {
+                          if (args.length == 1) {
+                              hud = !hud;
+                              notify(client, "HUD " + (hud ? "enabled" : "disabled"));
+                          } else {
+                              String option = args[1];
+                              boolean value = args.length < 3
+                                  || !args[2].equals("off");
+
+                              switch (option) {
+                                  case "watermark" -> watermark = value;
+                                  case "coords" -> coords = value;
+                                  case "bps" -> bps = value;
+                                  case "clock" -> clock = value;
+                                  case "server" -> serverInfo = value;
+                                  default -> {
+                                      notify(client, "Options: watermark, coords, bps, clock, server");
+                                      return false;
+                                  }
+                              }
+                              notify(client, option + (value ? " enabled" : " disabled"));
+                          }
+                          return false;
+                      }
+
+                      if (args[0].equals(".help")) {
+                          notify(client, ".snow | .snow density 1-20 | .hud | .hud watermark/coords/bps/clock/server [off]");
+                          return false;
+                      }
+
+                      return true;
+                  });
               }
 
-              private static void info(String text) {
-                  MinecraftClient mc = MinecraftClient.getInstance();
-                  mc.inGameHud.getChatHud().addMessage(Text.literal("§7[§bWinter§7] §f" + text));
+              private static void notify(MinecraftClient client, String message) {
+                  if (client.player != null) {
+                      client.player.sendMessage(
+                          Text.literal("§b[TG] §f" + message), false
+                      );
+                  }
+              }
+
+              private static void renderHud(MinecraftClient client, DrawContext draw) {
+                  if (!hud || client.player == null) return;
+
+                  int width = client.getWindow().getScaledWidth();
+                  int height = client.getWindow().getScaledHeight();
+                  int y = 8;
+
+                  if (watermark) {
+                      String title = "✦ TG  TuTorGrief";
+                      String stats = "FPS " + client.getCurrentFps()
+                          + "  |  Ping " + getPing(client);
+
+                      int w = Math.max(
+                          client.textRenderer.getWidth(title),
+                          client.textRenderer.getWidth(stats)
+                      ) + 18;
+
+                      draw.fill(8, y, 8 + w, y + 34, PANEL);
+                      draw.fill(8, y, 10, y + 34, ICE);
+                      draw.drawTextWithShadow(
+                          client.textRenderer, title, 15, y + 5, ICE
+                      );
+                      draw.drawTextWithShadow(
+                          client.textRenderer, stats, 15, y + 19, WHITE
+                      );
+                      y += 40;
+                  }
+
+                  if (coords) {
+                      String text = String.format(
+                          "XYZ  %.1f  %.1f  %.1f",
+                          client.player.getX(),
+                          client.player.getY(),
+                          client.player.getZ()
+                      );
+                      draw.fill(8, y, 8 + client.textRenderer.getWidth(text) + 12,
+                          y + 16, PANEL);
+                      draw.drawTextWithShadow(
+                          client.textRenderer, text, 14, y + 4, ICE
+                      );
+                      y += 21;
+                  }
+
+                  if (bps) {
+                      String text = String.format("BPS  %.2f", speed);
+                      draw.fill(8, y, 8 + client.textRenderer.getWidth(text) + 12,
+                          y + 16, PANEL);
+                      draw.drawTextWithShadow(
+                          client.textRenderer, text, 14, y + 4, WHITE
+                      );
+                      y += 21;
+                  }
+
+                  if (clock) {
+                      String text = "TIME  " + LocalTime.now().format(TIME);
+                      draw.fill(8, y, 8 + client.textRenderer.getWidth(text) + 12,
+                          y + 16, PANEL);
+                      draw.drawTextWithShadow(
+                          client.textRenderer, text, 14, y + 4, ICE
+                      );
+                  }
+
+                  if (serverInfo && client.getCurrentServerEntry() != null) {
+                      String name = client.getCurrentServerEntry().name;
+                      draw.drawTextWithShadow(
+                          client.textRenderer,
+                          "SERVER  " + name,
+                          8, height - 18, ICE
+                      );
+                  }
+              }
+
+              private static int getPing(MinecraftClient client) {
+                  if (client.getNetworkHandler() == null ||
+                      client.player == null) return 0;
+
+                  var entry = client.getNetworkHandler()
+                      .getPlayerListEntry(client.player.getUuid());
+
+                  return entry == null ? 0 : entry.getLatency();
               }
           }
-          EOF_FILE
-      - name: Build
+          EOF
+
+      - name: Build mod
         run: gradle build
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
         with:
-          name: winter-visuals-jar
-          path: build/libs/tutorgrief-winter-visuals-1.1.0.jar
+          name: TuTorGrief-Winter-Visuals-1.2.0
+          path: build/libs/tutorgrief-winter-visuals-1.2.0.jar
           
